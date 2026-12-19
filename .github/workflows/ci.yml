@@ -39,7 +39,7 @@ jobs:
         run: |
           pg_bin=$(pg_config --bindir)
           test_dir=$(mktemp -d)
-          "$pg_bin/initdb" -D "$test_dir/data" --auth=trust --no-locale --username=curator
+          "$pg_bin/initdb" -D "$test_dir/data" --auth=trust --no-locale --encoding=UTF8 --username=curator
           trap '"$pg_bin/pg_ctl" -D "$test_dir/data" -w -m fast stop' EXIT
           "$pg_bin/pg_ctl" -D "$test_dir/data" -o "-c listen_addresses='' -k '$test_dir'" -w start
           export PGHOST="$test_dir" PGUSER=curator PGDATABASE=postgres CURATOR_TEST_POSTGRES=1
