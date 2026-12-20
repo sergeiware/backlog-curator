@@ -215,3 +215,28 @@ def test_release_check_rejects_unreviewed_example_values(tmp_path, surface):
     assert failure.returncode == 1
     assert path in failure.stderr
     assert value not in failure.stderr
+
+
+def test_release_check_accepts_worktree_metadata_but_still_scans_source(tmp_path):
+    if (ROOT / ".git").is_file():
+        assert cli("check-release", ROOT).returncode == 0
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    metadata = tmp_path / "home" / "fixture" / "worktrees" / "record"
+    metadata.mkdir(parents=True)
+    pointer = checkout / ".git"
+    pointer.write_text(f"gitdir: {metadata}\n", encoding="utf-8")
+    (metadata / "gitdir").write_text(str(pointer), encoding="utf-8")
+    (metadata / "commondir").write_text("../..\n", encoding="utf-8")
+    shutil.copytree(ROOT / "config", checkout / "config")
+    shutil.copytree(ROOT / "tests/fixtures", checkout / "tests/fixtures")
+    shutil.copy(ROOT / "README.md", checkout)
+    shutil.copy(ROOT / "CHANGELOG.md", checkout)
+    assert cli("check-release", checkout).returncode == 0
+
+    original = pointer.read_bytes()
+    pointer.write_bytes(original + b"/" + b"home" + b"/fake\n")
+    assert cli("check-release", checkout).returncode != 0
+    pointer.write_bytes(original)
+    (checkout / "source.py").write_text("/" + "home" + "/private", encoding="utf-8")
+    assert cli("check-release", checkout).returncode != 0
