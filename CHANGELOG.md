@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- Isolate intake and worker operations by named PostgreSQL queue.
+- Recognize linked Git worktree metadata during source release checks.
+
 ## 0.1.0
 
 - Add the five-verdict assessment schema and a synthetic CLI example.
