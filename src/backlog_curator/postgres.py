@@ -19,13 +19,20 @@ _HEARTBEAT_LIMIT = 30
 
 
 class PostgresQueue:
-    """Use a dedicated queue schema in an authorized domain database."""
+    """Use a named transport queue in an authorized domain database.
 
-    def __init__(self, conninfo: str, *, domain: str) -> None:
+    Queue names isolate compatible workers, not database access. Older producers
+    do not enforce the queue check, so an operator must fence them at cutover.
+    """
+
+    def __init__(self, conninfo: str, *, domain: str, queue_name: str = _QUEUE) -> None:
         if not domain:
             raise ValueError("queue requires a domain")
+        if not isinstance(queue_name, str) or not queue_name or len(queue_name) > 128:
+            raise ValueError("queue requires a nonempty name of at most 128 characters")
         self._conninfo = conninfo
         self._domain = domain
+        self._queue_name = queue_name
 
     def _app(self) -> procrastinate.App:
         return procrastinate.App(
@@ -74,7 +81,7 @@ class PostgresQueue:
                     .configure_task(
                         _TASK,
                         connection=connection,
-                        queue=_QUEUE,
+                        queue=self._queue_name,
                         lock=inputs.subject.identity,
                         lock_mode="mutex",
                         priority=trigger.urgency,
@@ -86,9 +93,19 @@ class PostgresQueue:
                     (job_id, key),
                 )
             else:
-                (job_id,) = connection.execute(
-                    "SELECT job_id FROM curator_assessments WHERE key = %s", (key,)
+                existing = connection.execute(
+                    """
+                    SELECT j.id, j.queue_name FROM curator_assessments a
+                    JOIN procrastinate_jobs j ON j.id = a.job_id
+                    WHERE a.key = %s FOR UPDATE OF j
+                    """,
+                    (key,),
                 ).fetchone()
+                if existing is None or existing[1] != self._queue_name:
+                    raise ValueError(
+                        "assessment belongs to a different or missing queue"
+                    )
+                job_id = existing[0]
                 connection.execute(
                     """
                     UPDATE procrastinate_jobs SET priority = %s
@@ -128,9 +145,9 @@ class PostgresQueue:
                 """
                 SELECT a.job_id, j.status, a.review_routed
                 FROM curator_assessments a JOIN procrastinate_jobs j ON j.id = a.job_id
-                WHERE a.key = %s
+                WHERE a.key = %s AND j.queue_name = %s
                 """,
-                (assessment_key,),
+                (assessment_key, self._queue_name),
             ).fetchone()
         return QueueStatus(assessment_key, *row) if row else None
 
@@ -144,14 +161,15 @@ class PostgresQueue:
             rows = connection.execute(
                 """
                 SELECT a.result FROM curator_assessments a
-                WHERE a.review_routed AND a.key = ANY(%s) AND EXISTS (
+                JOIN procrastinate_jobs j ON j.id = a.job_id
+                WHERE j.queue_name = %s AND a.review_routed AND a.key = ANY(%s) AND EXISTS (
                     SELECT 1 FROM curator_requests r
                     WHERE r.assessment_key = a.key AND r.kind = 'sweep'
                     AND r.producer = %s AND r.source_id = %s
                 )
                 ORDER BY a.key
                 """,
-                (list(keys), producer, generation),
+                (self._queue_name, list(keys), producer, generation),
             ).fetchall()
         return tuple(Assessment.from_payload(result) for (result,) in rows)
 
@@ -163,7 +181,7 @@ class PostgresQueue:
 
         @app.task(
             name=_TASK,
-            queue=_QUEUE,
+            queue=self._queue_name,
             pass_context=True,
             retry=procrastinate.RetryStrategy(max_attempts=3, exponential_wait=2),
         )
@@ -171,7 +189,9 @@ class PostgresQueue:
             self._evaluate(context, assessment_key, assessor, curator)
 
         app.run_worker(
-            queues=[_QUEUE], wait=wait, stalled_worker_timeout=_HEARTBEAT_LIMIT
+            queues=[self._queue_name],
+            wait=wait,
+            stalled_worker_timeout=_HEARTBEAT_LIMIT,
         )
 
     def _evaluate(

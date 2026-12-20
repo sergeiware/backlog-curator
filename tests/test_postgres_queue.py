@@ -157,3 +157,86 @@ def test_failed_enqueue_rolls_back_request_and_job(queue, table):
             )
         )
     assert backend.submit(inputs, trigger).assessment_key == inputs.key
+
+
+def test_isolated_queue_is_invisible_to_legacy_workers(queue):
+    """The queue boundary prevents mixed-version workers claiming isolated work."""
+    from backlog_curator.postgres import PostgresQueue
+
+    legacy, conninfo = queue
+    isolated = PostgresQueue(conninfo, domain="sample-domain", queue_name="isolated")
+    synthetic = load_task(TASK)
+    receipt = isolated.submit(
+        synthetic.inputs, Trigger("sample-chief", TriggerKind.CAPACITY, "event-1")
+    )
+    sweep = Trigger("scheduler", TriggerKind.SWEEP, "generation-1")
+    isolated.submit(synthetic.inputs, sweep)
+    sink = ReviewSink()
+    seen = []
+
+    def assess(inputs):
+        seen.append(inputs)
+        return replace(synthetic, inputs=inputs)
+
+    legacy.run_worker(assess, Curator(sink), wait=False)
+    assert legacy.status(receipt.assessment_key) is None
+    assert isolated.status(receipt.assessment_key).state == "todo"
+    assert seen == []
+    isolated.run_worker(assess, Curator(sink), wait=False)
+    assert isolated.status(receipt.assessment_key).state == "succeeded"
+    assert seen == [synthetic.inputs]
+    assert (
+        legacy.sweep_results(sweep.producer, sweep.source_id, [synthetic.inputs]) == ()
+    )
+    assert isolated.sweep_results(
+        sweep.producer, sweep.source_id, [synthetic.inputs]
+    ) == (synthetic,)
+
+
+@pytest.mark.parametrize("first_is_legacy", [True, False])
+def test_updated_producer_refuses_cross_queue_deduplication_without_changing_job(
+    queue, first_is_legacy
+):
+    """A mixed producer must not attach a request to another queue's job."""
+    import psycopg
+
+    from backlog_curator.postgres import PostgresQueue
+
+    legacy, conninfo = queue
+    isolated = PostgresQueue(conninfo, domain="sample-domain", queue_name="isolated")
+    first, other = (legacy, isolated) if first_is_legacy else (isolated, legacy)
+    inputs = load_task(TASK).inputs
+    receipt = first.submit(inputs, Trigger("first", TriggerKind.CAPACITY, "one"))
+    with pytest.raises(ValueError, match="queue"):
+        other.submit(inputs, Trigger("second", TriggerKind.CAPACITY, "two", urgency=9))
+    with psycopg.connect(conninfo) as connection:
+        assert connection.execute(
+            "SELECT priority FROM procrastinate_jobs WHERE id = %s", (receipt.job_id,)
+        ).fetchone() == (0,)
+        assert connection.execute(
+            "SELECT producer FROM curator_requests"
+        ).fetchall() == [("first",)]
+
+
+def test_updated_producers_on_different_queues_do_not_share_an_assessment(queue):
+    """The database serializes the conflicting identity, including initial insertion."""
+    from backlog_curator.postgres import PostgresQueue
+
+    legacy, conninfo = queue
+    isolated = PostgresQueue(conninfo, domain="sample-domain", queue_name="isolated")
+    inputs = load_task(TASK).inputs
+    starting = Barrier(2, timeout=10)
+
+    def submit(item):
+        backend, producer = item
+        starting.wait()
+        try:
+            return backend.submit(
+                inputs, Trigger(producer, TriggerKind.CAPACITY, producer)
+            )
+        except ValueError:
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(submit, [(legacy, "legacy"), (isolated, "isolated")]))
+    assert sum(result is not None for result in results) == 1
