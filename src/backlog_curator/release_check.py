@@ -6,8 +6,8 @@ from os import walk
 from pathlib import Path
 
 _REVIEWED_EXAMPLES = {
-    "README.md": "0723976bbb9cd7b8390d84def3bbbbfef93059180e0deea6712a0a9c6b29b4a4",
-    "CHANGELOG.md": "cdf2ebb984e809e1ec13dc59b48f1e824421f73e952ad499cc7b7fa589d63031",
+    "README.md": "d1e153fd29616257a058d98cf5391a59272c82d0ab6c2f67b6ed5c997b9b29fe",
+    "CHANGELOG.md": "a18a60a10ba4239aec871f42bbf5438b8ef689206375d61f749b76cf3af67042",
     "config/curator.example.toml": "86f338ae718970885915ff2f82c82bac7e0a7978110179dd11de00bd57555a9b",
     "tests/fixtures/task.example.toml": "35aabab510d33c9b0f5c0771b65075c74ebde9af44a4aeff66f3b65e20efb042",
 }

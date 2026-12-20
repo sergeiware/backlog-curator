@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "backlog-curator"
-version = "0.1.0"
+version = "0.1.1"
 description = "Portable backlog assessment, owner review, and durable request intake"
 readme = "README.md"
 license = "MIT"

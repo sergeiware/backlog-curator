@@ -13,7 +13,7 @@ From a source checkout with uv available:
 ```sh
 uv build
 uv venv .venv
-printf '%s\n' "$PWD/dist/backlog_curator-0.1.0-py3-none-any.whl" | uv pip sync -
+printf '%s\n' "$PWD/dist/backlog_curator-0.1.1-py3-none-any.whl" | uv pip sync -
 .venv/bin/backlog-curator --version
 .venv/bin/backlog-curator assess --config config/curator.example.toml tests/fixtures/task.example.toml
 ```
@@ -47,7 +47,9 @@ are provided by an integrating application.
 For durable intake, install with the `postgres` extra and use PostgreSQL 15 or
 later. Initialize a dedicated queue schema with `PostgresQueue.migrate()`.
 Use one queue per authorized domain and supply connection parameters outside
-the example config. Submit producer events and sweep subjects through
+the example config. Named queues provide routing, not database authorization;
+the integrating application must fence older producers and enforce access at
+the database boundary. Submit producer events and sweep subjects through
 `PostgresQueue.submit`. Request identity ignores producer and urgency when
 coalescing jobs but retains both in provenance. Use `run_worker` with an
 assessor and curator, then use `sweep_results` with the sweep's expected input
