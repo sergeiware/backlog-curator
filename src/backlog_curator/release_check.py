@@ -32,6 +32,26 @@ _PRIVATE = re.compile(
 )
 
 
+def _worktree_pointer(path: Path, data: bytes) -> bool:
+    try:
+        lines = data.decode("utf-8").splitlines()
+        if len(lines) != 1 or not lines[0].startswith("gitdir: "):
+            return False
+        target = Path(lines[0].removeprefix("gitdir: "))
+        if not target.is_absolute():
+            target = path.parent / target
+        target = target.resolve(strict=True)
+        return (
+            target.parent.name == "worktrees"
+            and not target.is_relative_to(path.parent.resolve())
+            and (target / "commondir").read_text(encoding="utf-8").strip() == "../.."
+            and Path((target / "gitdir").read_text(encoding="utf-8").strip()).resolve()
+            == path.resolve()
+        )
+    except (OSError, UnicodeError, ValueError):
+        return False
+
+
 def check_source(root: Path) -> tuple[str, ...]:
     problems = []
     reviewed = set()
@@ -47,6 +67,8 @@ def check_source(root: Path) -> tuple[str, ...]:
                 problems.append("unsafe source path")
                 continue
             data = path.read_bytes()
+            if relative == ".git" and _worktree_pointer(path, data):
+                continue
             if relative in _REVIEWED_EXAMPLES:
                 reviewed.add(relative)
                 if hashlib.sha256(data).hexdigest() != _REVIEWED_EXAMPLES[relative]:
