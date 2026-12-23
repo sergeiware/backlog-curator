@@ -38,13 +38,13 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "procrastinate", marker = "extra == 'postgres'", specifier = "==3.12.0" },
-    { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.2,<4" },
+    { name = "procrastinate", marker = "extra == 'postgres'", specifier = ">=3.12.0" },
+    { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.2" },
 ]
 provides-extras = ["postgres"]
 
 [package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = ">=8,<10" }]
+dev = [{ name = "pytest", specifier = ">=8" }]
 
 [[package]]
 name = "colorama"

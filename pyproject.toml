@@ -1,5 +1,5 @@
 [build-system]
-requires = ["uv_build>=0.11,<0.14"]
+requires = ["uv_build>=0.11"]
 build-backend = "uv_build"
 
 [project]
@@ -16,13 +16,13 @@ Homepage = "https://github.com/sergeiwallace/backlog-curator"
 Issues = "https://github.com/sergeiwallace/backlog-curator/issues"
 
 [project.optional-dependencies]
-postgres = ["procrastinate==3.12.0", "psycopg[binary]>=3.2,<4"]
+postgres = ["procrastinate>=3.12.0", "psycopg[binary]>=3.2"]
 
 [project.scripts]
 backlog-curator = "backlog_curator.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8,<10"]
+dev = ["pytest>=8"]
 
 [tool.uv.build-backend]
 source-include = [".github/workflows/ci.yml", "CHANGELOG.md", "config/**", "tests/**"]
